@@ -109,6 +109,8 @@ Indonesia::findVillage($villageId, $with = null);
 // $with: ['province', 'city', 'district', 'district.city', 'district.city.province']
 ```
 
+Any other relation name is refused with an `InvalidArgumentException`, except relations you add with `resolveRelationUsing()`. Still decide yourself which relations a user may ask for; do not pass a request parameter straight to `$with`.
+
 Example:
 
 ```php

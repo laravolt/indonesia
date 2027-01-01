@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use InvalidArgumentException;
 
 class IndonesiaService
 {
@@ -18,6 +19,8 @@ class IndonesiaService
      * Bump when the cached payload format changes, so old entries are ignored.
      */
     private const CACHE_VERSION = 'v2';
+
+    private const RELATIONS = ['province', 'city', 'district', 'cities', 'districts', 'villages'];
 
     public function __construct($cacheTtl = null, $cachePrefix = null, $cacheStore = null)
     {
@@ -251,10 +254,9 @@ class IndonesiaService
     public function findProvince($provinceId, $with = null)
     {
         $cacheKey = $this->getCacheKey('find_province', ['id' => $provinceId, 'with' => $with]);
+        $with = $this->relations($with);
 
         return $this->remember($cacheKey, function () use ($provinceId, $with) {
-            $with = (array) $with;
-
             if ($with) {
                 $withVillages = array_search('villages', $with);
 
@@ -277,10 +279,9 @@ class IndonesiaService
     public function findCity($cityId, $with = null)
     {
         $cacheKey = $this->getCacheKey('find_city', ['id' => $cityId, 'with' => $with]);
+        $with = $this->relations($with);
 
         return $this->remember($cacheKey, function () use ($cityId, $with) {
-            $with = (array) $with;
-
             if ($with) {
                 return Models\City::with($with)->find($cityId);
             }
@@ -292,10 +293,9 @@ class IndonesiaService
     public function findDistrict($districtId, $with = null)
     {
         $cacheKey = $this->getCacheKey('find_district', ['id' => $districtId, 'with' => $with]);
+        $with = $this->relations($with);
 
         return $this->remember($cacheKey, function () use ($districtId, $with) {
-            $with = (array) $with;
-
             if ($with) {
                 $withProvince = array_search('province', $with);
 
@@ -318,10 +318,9 @@ class IndonesiaService
     public function findVillage($villageId, $with = null)
     {
         $cacheKey = $this->getCacheKey('find_village', ['id' => $villageId, 'with' => $with]);
+        $with = $this->relations($with);
 
         return $this->remember($cacheKey, function () use ($villageId, $with) {
-            $with = (array) $with;
-
             if ($with) {
                 $withCity = array_search('city', $with);
                 $withProvince = array_search('province', $with);
@@ -395,6 +394,48 @@ class IndonesiaService
         $cacheKey = $this->getCacheKey($method, $params);
 
         return $this->cache()->has($cacheKey);
+    }
+
+    /**
+     * Eloquent calls relation names as methods, and string constraints as functions. Only the
+     * documented relations and those added with resolveRelationUsing() may reach it.
+     */
+    private function relations($with): array
+    {
+        $with = array_filter((array) $with);
+
+        foreach ($with as $key => $value) {
+            if (is_int($key) && is_string($value)) {
+                $this->assertRelation($value);
+            } elseif (is_string($key) && is_array($value)) {
+                $this->assertRelation($key);
+                $this->relations($value);
+            } else {
+                throw new InvalidArgumentException('Relations must be given by name.');
+            }
+        }
+
+        return $with;
+    }
+
+    private function assertRelation(string $name): void
+    {
+        foreach (explode('.', explode(':', $name, 2)[0]) as $segment) {
+            if (!in_array($segment, self::RELATIONS, true) && !$this->isCustomRelation($segment)) {
+                throw new InvalidArgumentException("Unknown relation [$name].");
+            }
+        }
+    }
+
+    private function isCustomRelation(string $name): bool
+    {
+        foreach ([Models\Province::class, Models\City::class, Models\District::class, Models\Village::class] as $model) {
+            if ((new $model())->relationResolver($model, $name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function loadRelation($object, $relation, $belongsTo = false)
